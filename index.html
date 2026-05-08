@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>GPU TESTING - 7x7zi</title>
+
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap" rel="stylesheet">
+
+<style>
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+html,body{
+    width:100%;
+    height:100%;
+    overflow:hidden;
+    background:#000;
+    font-family:'Orbitron',sans-serif;
+    color:#00ff66;
+}
+
+canvas{
+    display:block;
+    width:100vw;
+    height:100vh;
+}
+
+/* ===== TOP BAR ===== */
+
+#topbar{
+    position:fixed;
+    top:0;
+    left:0;
+
+    width:100%;
+    height:58px;
+
+    display:flex;
+    align-items:center;
+    justify-content:center;
+
+    background:rgba(0,0,0,.35);
+
+    backdrop-filter:blur(10px);
+
+    border-bottom:
+    1px solid rgba(0,255,100,.18);
+
+    font-size:17px;
+
+    letter-spacing:3px;
+
+    z-index:100;
+
+    text-shadow:
+    0 0 12px #00ff66,
+    0 0 25px #00ff66;
+
+    box-shadow:
+    0 0 30px rgba(0,255,100,.12);
+}
+
+/* ===== HUD ===== */
+
+#hud{
+    position:fixed;
+
+    top:76px;
+    left:18px;
+
+    width:240px;
+
+    padding:16px;
+
+    border-radius:16px;
+
+    background:
+    rgba(0,0,0,.45);
+
+    border:
+    1px solid rgba(0,255,100,.16);
+
+    backdrop-filter:blur(12px);
+
+    box-shadow:
+    0 0 30px rgba(0,255,100,.12);
+
+    z-index:100;
+
+    animation:
+    hudGlow 3s infinite alternate;
+}
+
+@keyframes hudGlow{
+
+    from{
+        box-shadow:
+        0 0 15px rgba(0,255,100,.08);
+    }
+
+    to{
+        box-shadow:
+        0 0 40px rgba(0,255,100,.18);
+    }
+}
+
+.stat{
+    margin-bottom:14px;
+}
+
+.label{
+    font-size:11px;
+    opacity:.65;
+    margin-bottom:4px;
+}
+
+.value{
+    font-size:18px;
+
+    color:#00ff66;
+
+    text-shadow:
+    0 0 12px #00ff66;
+}
+
+#footer{
+    position:fixed;
+
+    bottom:12px;
+    right:14px;
+
+    font-size:11px;
+
+    opacity:.55;
+
+    z-index:100;
+}
+
+/* ===== CINEMATIC SCANLINES ===== */
+
+#scanline{
+    position:fixed;
+    inset:0;
+
+    pointer-events:none;
+
+    background:
+    repeating-linear-gradient(
+        to bottom,
+        rgba(255,255,255,.02),
+        rgba(255,255,255,.02) 1px,
+        transparent 2px,
+        transparent 4px
+    );
+
+    mix-blend-mode:soft-light;
+
+    opacity:.16;
+
+    z-index:90;
+}
+
+</style>
+</head>
+<body>
+
+<div id="topbar">
+GPU TESTING - 7x7zi
+</div>
+
+<div id="hud">
+
+    <div class="stat">
+        <div class="label">FPS</div>
+        <div class="value" id="fps">0</div>
+    </div>
+
+    <div class="stat">
+        <div class="label">POINTS RENDERED</div>
+        <div class="value" id="points">0</div>
+    </div>
+
+    <div class="stat">
+        <div class="label">RENDER QUALITY</div>
+        <div class="value">8K CINEMATIC</div>
+    </div>
+
+    <div class="stat">
+        <div class="label">GPU ENGINE</div>
+        <div class="value">WEBGL ULTRA</div>
+    </div>
+
+</div>
+
+<div id="footer">
+ULTIMATE CINEMATIC MODE
+</div>
+
+<div id="scanline"></div>
+
+<canvas id="gl"></canvas>
+
+<script>
+
+const canvas =
+document.getElementById("gl");
+
+const gl =
+canvas.getContext("webgl",{
+    antialias:true,
+    powerPreference:"high-performance",
+    alpha:false
+});
+
+if(!gl){
+    alert("WebGL NOT supported");
+}
+
+/* ===== 8K-LIKE RENDER ===== */
+
+function resize(){
+
+    const scale =
+    Math.min(
+        window.devicePixelRatio * 2.2,
+        4
+    );
+
+    canvas.width =
+    innerWidth * scale;
+
+    canvas.height =
+    innerHeight * scale;
+
+    canvas.style.width =
+    innerWidth + "px";
+
+    canvas.style.height =
+    innerHeight + "px";
+
+    gl.viewport(
+        0,
+        0,
+        canvas.width,
+        canvas.height
+    );
+}
+
+resize();
+
+addEventListener(
+    "resize",
+    resize
+);
+
+/* ===== SHADERS ===== */
+
+const vs = `
+attribute vec3 pos;
+
+uniform float time;
+uniform float rot;
+
+varying float glow;
+
+void main(){
+
+    float c = cos(rot);
+    float s = sin(rot);
+
+    vec3 p = pos;
+
+    // 3D rotation
+    float x =
+        p.x * c -
+        p.z * s;
+
+    float z =
+        p.x * s +
+        p.z * c;
+
+    // cinematic movement
+    float wave =
+        sin(time*0.0009 + x*8.0) *
+        cos(time*0.0007 + z*8.0);
+
+    wave +=
+        sin(time*0.0004 + z*12.0)
+        * 0.15;
+
+    float y =
+        p.y +
+        wave * 0.14;
+
+    float depth =
+        2.5 - z;
+
+    glow = depth;
+
+    // BIGGER SPHERES
+    gl_PointSize =
+        clamp(
+            depth * 4.5,
+            2.0,
+            9.0
+        );
+
+    gl_Position =
+        vec4(
+            x,
+            y,
+            z,
+            1.0
+        );
+}
+`;
+
+const fs = `
+precision highp float;
+
+varying float glow;
+
+void main(){
+
+    vec2 uv =
+        gl_PointCoord * 2.0 - 1.0;
+
+    float r =
+        dot(uv, uv);
+
+    // clean sphere edge
+    if(r > 1.0){
+        discard;
+    }
+
+    // sphere normal
+    vec3 normal =
+        normalize(vec3(
+            uv.x,
+            uv.y,
+            sqrt(1.0 - r)
+        ));
+
+    // cinematic light
+    vec3 lightDir =
+        normalize(vec3(
+            -0.4,
+            0.6,
+            1.0
+        ));
+
+    float diffuse =
+        max(
+            dot(normal, lightDir),
+            0.0
+        );
+
+    float spec =
+        pow(diffuse, 8.0);
+
+    float rim =
+        1.0 - r;
+
+    vec3 color =
+        vec3(
+            0.0,
+            1.0,
+            0.25
+        );
+
+    vec3 finalColor =
+        color *
+        (
+            spec * 1.5 +
+            rim * 0.8 +
+            glow * 0.15
+        );
+
+    // extra neon glow
+    finalColor += vec3(
+        0.0,
+        0.25,
+        0.08
+    ) * (1.0 - r);
+
+    gl_FragColor =
+        vec4(
+            finalColor,
+            1.0
+        );
+}
+`;
+
+function shader(type, src){
+
+    const s =
+    gl.createShader(type);
+
+    gl.shaderSource(
+        s,
+        src
+    );
+
+    gl.compileShader(s);
+
+    return s;
+}
+
+const program =
+gl.createProgram();
+
+gl.attachShader(
+    program,
+    shader(gl.VERTEX_SHADER,vs)
+);
+
+gl.attachShader(
+    program,
+    shader(gl.FRAGMENT_SHADER,fs)
+);
+
+gl.linkProgram(program);
+
+gl.useProgram(program);
+
+/* ===== GPU FEATURES ===== */
+
+gl.enable(gl.BLEND);
+
+gl.blendFunc(
+    gl.SRC_ALPHA,
+    gl.ONE
+);
+
+gl.enable(gl.DEPTH_TEST);
+
+gl.depthFunc(gl.LEQUAL);
+
+/* ===== 6 MILLION SPHERES ===== */
+
+const POINTS =
+6000000;
+
+/* ===== GENERATE POINT CLOUD ===== */
+
+function generate(count){
+
+    const arr =
+    new Float32Array(count * 3);
+
+    for(
+        let i=0;
+        i<count*3;
+        i+=3
+    ){
+
+        const radius =
+        Math.random() * 1.4;
+
+        const theta =
+        Math.random() *
+        Math.PI * 2;
+
+        const phi =
+        Math.random() *
+        Math.PI;
+
+        arr[i] =
+            radius *
+            Math.sin(phi) *
+            Math.cos(theta);
+
+        arr[i+1] =
+            radius *
+            Math.sin(phi) *
+            Math.sin(theta);
+
+        arr[i+2] =
+            radius *
+            Math.cos(phi);
+    }
+
+    return arr;
+}
+
+const data =
+generate(POINTS);
+
+const buffer =
+gl.createBuffer();
+
+gl.bindBuffer(
+    gl.ARRAY_BUFFER,
+    buffer
+);
+
+gl.bufferData(
+    gl.ARRAY_BUFFER,
+    data,
+    gl.STATIC_DRAW
+);
+
+const posLoc =
+gl.getAttribLocation(
+    program,
+    "pos"
+);
+
+gl.enableVertexAttribArray(
+    posLoc
+);
+
+gl.vertexAttribPointer(
+    posLoc,
+    3,
+    gl.FLOAT,
+    false,
+    0,
+    0
+);
+
+const timeLoc =
+gl.getUniformLocation(
+    program,
+    "time"
+);
+
+const rotLoc =
+gl.getUniformLocation(
+    program,
+    "rot"
+);
+
+/* ===== RENDER ===== */
+
+let last =
+performance.now();
+
+let frames = 0;
+
+let fps = 0;
+
+let rot = 0;
+
+function render(t){
+
+    frames++;
+
+    if(
+        t - last >= 1000
+    ){
+
+        fps = frames;
+
+        frames = 0;
+
+        last = t;
+
+        document
+        .getElementById("fps")
+        .innerText = fps;
+
+        document
+        .getElementById("points")
+        .innerText =
+        POINTS.toLocaleString();
+    }
+
+    gl.clearColor(
+        0,
+        0,
+        0,
+        1
+    );
+
+    gl.clear(
+        gl.COLOR_BUFFER_BIT |
+        gl.DEPTH_BUFFER_BIT
+    );
+
+    rot += 0.0025;
+
+    gl.uniform1f(
+        timeLoc,
+        t
+    );
+
+    gl.uniform1f(
+        rotLoc,
+        rot
+    );
+
+    gl.drawArrays(
+        gl.POINTS,
+        0,
+        POINTS
+    );
+
+    // stronger GPU sync
+    gl.flush();
+
+    requestAnimationFrame(
+        render
+    );
+}
+
+render(0);
+
+</script>
+</body>
+</html>
